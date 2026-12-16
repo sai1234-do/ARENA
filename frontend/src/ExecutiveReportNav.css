@@ -1,0 +1,24 @@
+
+/* Executive Security Report navigation state */
+.arena-product-link:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+  filter: saturate(.55);
+}
+.arena-product-link:disabled:hover {
+  transform: none;
+}
+.arena-report-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: rgba(91, 151, 235, .18);
+  color: #8dbbff;
+  font-size: 9px;
+  font-weight: 800;
+}

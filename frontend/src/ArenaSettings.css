@@ -1,0 +1,37 @@
+
+.arena-nav-settings{margin-top:auto;padding:18px 14px 20px;border-top:1px solid rgba(148,163,184,.13)}.arena-nav-settings button{width:100%;display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid rgba(148,163,184,.16);border-radius:11px;background:rgba(15,23,42,.55);color:#cbd5e1;font:inherit;font-size:13px;cursor:pointer}.arena-nav-settings button:hover{border-color:rgba(122,186,255,.5);background:rgba(30,64,175,.15);color:#fff}
+.arena-settings-backdrop{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(2,6,23,.76);backdrop-filter:blur(8px)}.arena-settings-modal{width:min(760px,100%);max-height:min(88vh,900px);overflow:auto;border:1px solid rgba(148,163,184,.22);border-radius:20px;background:#0b1220;color:#e5edf8;box-shadow:0 30px 100px rgba(0,0,0,.55)}.arena-settings-header{display:flex;justify-content:space-between;gap:20px;padding:26px 28px 22px;border-bottom:1px solid rgba(148,163,184,.14)}.arena-settings-kicker{font-size:10px;letter-spacing:.16em;color:#7abaff;font-weight:800}.arena-settings-header h2{margin:7px 0 5px;font-size:25px;color:#f8fafc}.arena-settings-header p{margin:0;color:#94a3b8;font-size:13px}.arena-settings-close{width:36px;height:36px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:transparent;color:#cbd5e1;cursor:pointer}.arena-settings-section{padding:20px 28px;border-bottom:1px solid rgba(148,163,184,.12)}.arena-settings-section-title{display:flex;align-items:center;gap:9px;margin-bottom:15px;color:#b9d9ff;font-size:13px;font-weight:800}.arena-settings-account{display:flex;align-items:center;gap:12px;padding:13px;border:1px solid rgba(148,163,184,.14);border-radius:12px;background:rgba(15,23,42,.65)}.arena-settings-avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:rgba(59,130,246,.2);color:#bfdbfe;font-weight:800}.arena-settings-account>div:nth-child(2){display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}.arena-settings-account strong,.arena-settings-row strong,.arena-settings-storage-head strong{font-size:13px;color:#e5edf8}.arena-settings-account span,.arena-settings-row span,.arena-settings-storage-head span{font-size:11px;color:#94a3b8;overflow-wrap:anywhere}.arena-settings-plan{padding:5px 8px;border-radius:7px;background:rgba(34,197,94,.1);color:#86efac!important;font-size:9px!important;font-weight:800}.arena-settings-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 2px 2px}.arena-settings-row>div:first-child{display:flex;flex:1;flex-direction:column;gap:5px;min-width:0}.arena-settings-row button,.arena-settings-storage-foot button{flex-shrink:0;border:1px solid rgba(148,163,184,.22);border-radius:9px;padding:8px 11px;background:rgba(30,41,59,.7);color:#dbeafe;font-size:11px;font-weight:700;cursor:pointer}.arena-settings-row button:disabled{opacity:.55;cursor:wait}.arena-settings-row .arena-settings-danger{display:flex;align-items:center;gap:7px;border-color:rgba(248,113,113,.3);background:rgba(127,29,29,.13);color:#fca5a5}.arena-settings-confirm{display:flex;gap:7px}.arena-settings-confirm .danger{border-color:rgba(248,113,113,.45);background:#7f1d1d;color:#fee2e2}.arena-settings-message{color:#86efac!important;font-size:11px!important;line-height:1.5}.arena-settings-storage-head{display:flex;align-items:center;justify-content:space-between;gap:15px}.arena-settings-storage-head>div{display:flex;flex-direction:column;gap:4px}.arena-settings-storage-head>strong{font-size:15px;white-space:nowrap}.arena-settings-storage-head small{font-size:10px;color:#94a3b8;font-weight:500}.arena-settings-meter{height:9px;margin:13px 0 8px;overflow:hidden;border-radius:99px;background:#1e293b}.arena-settings-meter span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#3b82f6,#38bdf8);transition:width .25s}.arena-settings-storage-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}.arena-settings-storage-foot span,.arena-settings-note,.arena-settings-security p{font-size:10px;color:#94a3b8;line-height:1.6}.arena-settings-storage-foot button{padding:4px 8px}.arena-settings-note{margin:12px 0 2px}.arena-settings-security p{margin:0;max-width:650px}.arena-settings-footer{display:flex;justify-content:space-between;align-items:center;padding:16px 28px;color:#64748b;font-size:10px}.arena-settings-footer button{padding:9px 17px;border:0;border-radius:9px;background:#2563eb;color:white;font-size:12px;font-weight:800;cursor:pointer}@media(max-width:700px){.arena-settings-backdrop{padding:10px;align-items:flex-end}.arena-settings-modal{max-height:94vh;border-radius:18px}.arena-settings-header,.arena-settings-section{padding-left:18px;padding-right:18px}.arena-settings-row{align-items:flex-start;flex-direction:column}.arena-settings-row>button,.arena-settings-confirm{align-self:flex-end}.arena-settings-footer{padding:14px 18px}}
+
+
+/* Server-side workspace usage breakdown */
+.arena-settings-usage-breakdown {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0 4px;
+  padding: 11px 13px;
+  border: 1px solid rgba(148,163,184,.14);
+  border-radius: 10px;
+  background: rgba(15,23,42,.45);
+}
+.arena-settings-usage-breakdown > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #94a3b8;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+.arena-settings-usage-breakdown strong {
+  color: #dbeafe;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.arena-settings-usage-breakdown > span {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+
+/* User-controlled optional module visibility */
+.arena-module-preferences{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.arena-module-preference{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid rgba(128,150,185,.17);border-radius:10px;background:rgba(104,130,174,.045);cursor:pointer}.arena-module-preference>span{display:grid;gap:4px}.arena-module-preference strong{font-size:11px;color:var(--arena-text,#e7edf7)}.arena-module-preference small{font-size:9px;line-height:1.45;color:var(--arena-muted,#8998b1)}.arena-module-preference input{flex:0 0 auto;width:16px;height:16px;accent-color:#7099ed}.arena-settings-section>p{font-size:11px;line-height:1.6;color:var(--arena-muted,#8998b1)}@media(max-width:620px){.arena-module-preferences{grid-template-columns:1fr}}

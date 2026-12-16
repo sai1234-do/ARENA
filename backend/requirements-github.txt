@@ -1,0 +1,2 @@
+# Add this dependency to the deployment's normal backend dependency installation.
+cryptography>=42.0.0

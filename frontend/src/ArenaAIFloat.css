@@ -1,0 +1,36 @@
+/* ARENA AI floating companion */
+.arena-ai-float{position:fixed;z-index:1200;width:76px;height:92px;display:flex;flex-direction:column;align-items:center;gap:3px;touch-action:none;user-select:none}
+.arena-ai-orb{position:relative;display:grid;place-items:center;width:70px;height:70px;padding:0;border:1px solid rgba(125,238,226,.55);border-radius:23px;background:radial-gradient(circle at 35% 25%,#234c5a 0%,#122735 48%,#09131e 100%);box-shadow:0 8px 30px rgba(0,0,0,.42),0 0 0 5px rgba(83,208,212,.07),inset 0 1px 0 rgba(255,255,255,.18);cursor:grab;touch-action:none;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;outline:none}
+.arena-ai-orb:hover{transform:translateY(-3px) scale(1.035);border-color:#a5f4dd;box-shadow:0 12px 36px rgba(0,0,0,.46),0 0 0 7px rgba(83,208,212,.1),0 0 25px rgba(83,208,212,.22)}
+.arena-ai-orb:focus-visible{outline:3px solid #a5f4dd;outline-offset:4px}
+.arena-ai-float.is-dragging .arena-ai-orb{cursor:grabbing;transform:scale(1.1) rotate(-5deg);border-color:#c4ff9b;box-shadow:0 16px 40px rgba(0,0,0,.5),0 0 0 9px rgba(172,255,137,.12),0 0 32px rgba(172,255,137,.3)}
+.arena-ai-orb-halo{position:absolute;inset:-6px;border:1px solid rgba(113,228,221,.22);border-radius:27px;animation:arena-ai-pulse 3s ease-in-out infinite;pointer-events:none}
+.arena-ai-face{position:relative;width:43px;height:39px;border:1px solid rgba(172,255,233,.7);border-radius:15px 15px 17px 17px;background:linear-gradient(145deg,#d5ffe8,#72d9c9 72%,#4baeb8);box-shadow:inset 0 -4px 8px rgba(14,79,91,.16),0 2px 12px rgba(123,255,225,.2);transform:translateY(1px);transition:transform .2s ease}
+.arena-ai-eye{position:absolute;top:13px;width:5px;height:7px;border-radius:50%;background:#103548;box-shadow:0 0 4px rgba(13,52,71,.25);transition:all .16s ease}
+.arena-ai-eye.left{left:10px}.arena-ai-eye.right{right:10px}
+.arena-ai-brow{position:absolute;top:8px;width:8px;height:2px;border-radius:4px;background:#276b78;opacity:.8;transition:transform .16s ease}
+.arena-ai-brow.left{left:8px}.arena-ai-brow.right{right:8px}
+.arena-ai-cheek{position:absolute;top:23px;width:7px;height:3px;border-radius:50%;background:rgba(255,119,153,.5);opacity:.75}
+.arena-ai-cheek.left{left:5px}.arena-ai-cheek.right{right:5px}
+.arena-ai-mouth{position:absolute;left:17px;top:25px;width:9px;height:5px;border-bottom:2px solid #1d6572;border-radius:0 0 9px 9px;transition:all .16s ease}
+.mood-curious .arena-ai-eye{height:8px;top:12px}.mood-curious .arena-ai-brow.left{transform:rotate(-12deg) translateY(-2px)}.mood-curious .arena-ai-brow.right{transform:rotate(12deg) translateY(-2px)}.mood-curious .arena-ai-mouth{width:5px;height:5px;left:19px;border:2px solid #1d6572;border-radius:50%}
+.mood-excited .arena-ai-face{transform:translateY(-2px) scale(1.07) rotate(4deg)}.mood-excited .arena-ai-eye{height:3px;top:15px;border-radius:5px}.mood-excited .arena-ai-mouth{left:14px;top:23px;width:15px;height:9px;border:2px solid #1d6572;border-top:0;border-radius:0 0 12px 12px;background:rgba(255,255,255,.2)}.mood-excited .arena-ai-cheek{height:5px;opacity:1}
+.arena-ai-orb-spark{position:absolute;right:5px;top:5px;display:grid;place-items:center;width:20px;height:20px;border-radius:8px;color:#d9ff9e;background:rgba(163,255,173,.12);animation:arena-ai-twinkle 2.4s ease-in-out infinite}
+.arena-ai-float-label{padding:3px 7px;border:1px solid rgba(124,224,221,.2);border-radius:20px;background:rgba(5,13,22,.86);color:#a6e8e3;font:700 8px/1.2 ui-monospace,monospace;letter-spacing:.16em;box-shadow:0 4px 12px rgba(0,0,0,.2);pointer-events:none}
+@keyframes arena-ai-pulse{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.09);opacity:.12}}
+@keyframes arena-ai-twinkle{0%,100%{transform:rotate(0) scale(1);opacity:.8}50%{transform:rotate(15deg) scale(1.18);opacity:1}}
+/* Architectural Intelligence dropdown */
+.arena-product-nav .arena-architecture-switcher{gap:7px!important;overflow:visible!important}
+.arena-architecture-menu{position:relative;display:block}
+.arena-architecture-trigger{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 13px;border:1px solid rgba(121,210,224,.24);border-radius:9px;background:linear-gradient(135deg,rgba(24,73,88,.36),rgba(14,25,39,.8));color:#cde8f0;font-size:11px;font-weight:800;letter-spacing:.01em;white-space:nowrap;cursor:pointer;list-style:none;transition:all .18s ease}
+.arena-architecture-trigger::-webkit-details-marker{display:none}.arena-architecture-trigger:hover,.arena-architecture-menu[open] .arena-architecture-trigger{border-color:rgba(125,235,225,.58);background:rgba(35,117,130,.2);color:#efffff}
+.arena-architecture-chevron{transition:transform .18s ease}.arena-architecture-menu[open] .arena-architecture-chevron{transform:rotate(90deg)}
+.arena-architecture-menu.has-active .arena-architecture-trigger{border-color:rgba(103,209,226,.5);color:#dffcff}
+.arena-architecture-trigger i{width:6px;height:6px;border-radius:50%;background:#83f0d7;box-shadow:0 0 10px #83f0d7}
+.arena-architecture-dropdown{position:absolute;top:calc(100% + 10px);left:0;z-index:150;display:grid;gap:5px;width:min(330px,calc(100vw - 28px));padding:9px;border:1px solid rgba(126,205,224,.24);border-radius:15px;background:linear-gradient(155deg,rgba(15,31,47,.98),rgba(7,13,23,.99));box-shadow:0 22px 60px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(18px);animation:arena-architecture-in .16s ease-out}
+.arena-architecture-option{display:flex;align-items:center;gap:11px;width:100%;min-height:58px;padding:9px 10px;border:1px solid transparent;border-radius:10px;background:transparent;color:#b9cad9;text-align:left;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease}
+.arena-architecture-option>span{display:grid;gap:3px;flex:1;min-width:0}.arena-architecture-option strong{font-size:11px;color:#e5f0fa}.arena-architecture-option small{font-size:9px;color:#8194a9}.arena-architecture-option>svg:last-child{color:#9df2d8}
+.arena-architecture-option:hover,.arena-architecture-option.is-active{border-color:rgba(107,211,222,.26);background:rgba(66,159,177,.12);color:#a9f5e9}.arena-architecture-option:hover strong,.arena-architecture-option.is-active strong{color:#efffff}
+@keyframes arena-architecture-in{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:900px){.arena-architecture-menu{width:100%}.arena-architecture-trigger{width:100%;justify-content:flex-start;min-height:42px}.arena-architecture-dropdown{position:static;width:100%;margin-top:7px;box-sizing:border-box}.arena-architecture-switcher{display:grid!important;grid-template-columns:minmax(0,1fr)!important}}
+@media(prefers-reduced-motion:reduce){.arena-ai-orb,.arena-ai-orb-halo,.arena-ai-orb-spark,.arena-architecture-dropdown{animation:none!important;transition:none!important}}
