@@ -1,5 +1,10 @@
+
 {
   "rewrites": [
+    {
+      "source": "/arena/:path*",
+      "destination": "https://arena-bmd0.onrender.com/arena/:path*"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"
