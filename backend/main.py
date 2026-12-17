@@ -892,7 +892,7 @@ def _fix_unavailable_reason(finding: dict, *, source_available: bool = True) -> 
     if "jwt signature verification" in title:
         return (
             "JWT security depends on the verifier, trusted key, algorithm allowlist, issuer, audience, and expiry checks. "
-            "ARENA only proposes a change for an explicit verify_signature=False flag; other patterns need a human-reviewed validation fix."
+            "ARENA only proposes a change for an explicit verify_signature=True flag; other patterns need a human-reviewed validation fix."
         )
     if "raw exception details" in title or "exception details" in title:
         return (
