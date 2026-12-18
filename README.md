@@ -152,25 +152,7 @@ python -m pip install -r requirements.txt
 
 Create a local `.env` file inside `backend` and configure the credentials required by the features you intend to run.
 
-Example configuration template:
 
-\`\`\`dotenv
-GROQ_API_KEY=your_groq_api_key
-
-ARENA_AUTH_SECRET=your_long_random_secret
-
-ARENA_FRONTEND_URL=http://localhost:5173
-ARENA_ALLOWED_ORIGINS=http://localhost:5173
-
-GITHUB_CLIENT_ID=your_github_app_client_id
-GITHUB_CLIENT_SECRET=your_github_app_client_secret
-GITHUB_REDIRECT_URI=http://127.0.0.1:8000/arena/github/callback
-ARENA_GITHUB_ENCRYPTION_KEY=your_fernet_compatible_key
-ARENA_GITHUB_COOKIE_SECURE=false
-ARENA_GITHUB_COOKIE_SAMESITE=lax
-\`\`\`
-
-Never commit `.env` files, API keys, GitHub secrets, encryption keys, authentication secrets, tokens, or user data.
 
 Start the backend:
 
