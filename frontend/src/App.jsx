@@ -1,4 +1,3 @@
-
 import { API_BASE_URL } from "./config/api.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -23,7 +22,9 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  ChevronDown,
   Circle,
+  Info,
   CloudUpload,
   Crosshair,
   Copy,
@@ -77,6 +78,7 @@ import "./ArenaSettings.css";
 import "./ExecutiveReportNav.css";
 import "./ArenaExperienceUpgrade.css";
 import "./ArenaAIFloat.css";
+import "./WorkspaceGuidance.css";
 
 // Vite injects VITE_API_BASE_URL at build time for deployed environments.
 const API_URL = API_BASE_URL;
@@ -442,7 +444,7 @@ function normalizeStageId(value) {
     : null;
 }
 
-function SecurityCommandCenter() {
+function SecurityCommandCenter({ onOpenReadiness }) {
   const workspaceUsage = useWorkspaceUsage();
   const [uploadNotice, setUploadNotice] = useState(null);
   const fileInputRef = useRef(null);
@@ -1008,7 +1010,7 @@ function SecurityCommandCenter() {
             onReturnToDashboard={liveAssessment ? returnToDashboard : null}
           />
         ) : result && !(liveAssessment && !showAssessmentProgress) ? (
-          <ResultsView result={result} onReset={resetWorkspace} />
+          <ResultsView result={result} onReset={resetWorkspace} onOpenReadiness={onOpenReadiness} />
         ) : (
           <Landing
             fileInputRef={fileInputRef}
@@ -1600,7 +1602,7 @@ function EvidenceExplorer({ understanding, attack, checker }) {
   );
 }
 
-function ResultsView({ result, onReset }) {
+function ResultsView({ result, onReset, onOpenReadiness }) {
   const [activeSection, setActiveSection] = useState("overview");
   const normalized = normalizeAssessmentResponse(result);
   const arena = normalized.arena || {};
@@ -1634,8 +1636,25 @@ function ResultsView({ result, onReset }) {
     NO_WEAKNESS_DEMONSTRATED: "No weakness was demonstrated in the available test scenario. This is not proof of security."
   }[status] || "Review the evidence and individual stage outcomes. This status is not a security guarantee.";
   const assessmentId = assessment.assessment_id || normalized.assessment_id || "Not returned";
+  const [showReadinessPrompt, setShowReadinessPrompt] = useState(false);
+  const [readinessPromptDismissed, setReadinessPromptDismissed] = useState(false);
+
+  useEffect(() => {
+    if (activeSection !== "activity" || assessmentId === "Not returned" || readinessPromptDismissed) return;
+    const promptKey = `arena.readiness.prompt.v1.${assessmentId}`;
+    try {
+      if (sessionStorage.getItem(promptKey) === "shown") return;
+      sessionStorage.setItem(promptKey, "shown");
+    } catch {
+      // The prompt remains available for this view if session storage is blocked.
+    }
+    const timer = window.setTimeout(() => setShowReadinessPrompt(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [activeSection, assessmentId, readinessPromptDismissed]);
+
   const navigation = [
     { id: "overview", label: "Executive overview", detail: "Outcome and key signals", icon: LayoutDashboard },
+    { id: "project", label: "Project context", detail: "Codebase understanding and attack surfaces", icon: FileCode2 },
     
     { id: "risks", label: "Risk hypotheses", detail: "Model estimates and test", icon: Radar },
     { id: "verification", label: "Verification lab", detail: "Checker and evidence", icon: SearchCheck },
@@ -1646,6 +1665,43 @@ function ResultsView({ result, onReset }) {
 
   return (
     <section className="results-screen security-workbench">
+      {showReadinessPrompt && (
+        <div className="arena-readiness-dialog-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) {
+            setShowReadinessPrompt(false);
+            setReadinessPromptDismissed(true);
+          }
+        }}>
+          <section className="arena-readiness-dialog" role="dialog" aria-modal="true" aria-labelledby="arena-readiness-dialog-title">
+            <button type="button" className="arena-readiness-dialog-close" aria-label="Close production readiness prompt" onClick={() => {
+              setShowReadinessPrompt(false);
+              setReadinessPromptDismissed(true);
+            }}><X size={18} /></button>
+            <div className="arena-readiness-dialog-orbit"><Gauge size={28} /></div>
+            <span className="arena-guide-kicker">NEXT STAGE · PRODUCTION READINESS</span>
+            <h2 id="arena-readiness-dialog-title">Will it hold up beyond the security assessment?</h2>
+            <p>Security Command has recorded the assessment evidence. The next review looks at a different question: is the project prepared to operate reliably in production?</p>
+            <div className="arena-readiness-dialog-points">
+              <span><Gauge size={15} /> Scale & performance</span>
+              <span><Rocket size={15} /> Deployment & operations</span>
+              <span><HeartPulse size={15} /> Reliability & recovery</span>
+              <span><ShieldCheck size={15} /> Security & policies</span>
+            </div>
+            <p className="arena-readiness-dialog-note">This is a separate engineering review, not a production certification or guarantee. It helps surface areas that your team should validate before release.</p>
+            <div className="arena-readiness-dialog-actions">
+              <button type="button" className="arena-guide-secondary" onClick={() => {
+                setShowReadinessPrompt(false);
+                setReadinessPromptDismissed(true);
+              }}>Review this report first</button>
+              <button type="button" className="arena-guide-primary" onClick={() => {
+                setShowReadinessPrompt(false);
+                setReadinessPromptDismissed(true);
+                onOpenReadiness?.();
+              }}>Continue to Production Readiness <ArrowRight size={16} /></button>
+            </div>
+          </section>
+        </div>
+      )}
       <div className="security-report-head">
         <div className="security-report-heading">
           <div className="eyebrow"><span className="complete-eyebrow-dot" /> SECURITY INTELLIGENCE / ASSESSMENT REPORT</div>
@@ -1764,6 +1820,15 @@ function ResultsView({ result, onReset }) {
             <article className="security-detail-panel"><CardHeading eyebrow="ASSESSMENT RECORD" title="Run metadata" /><div className="security-detail-grid"><InfoRow label="Record ID" value={assessmentId} /><InfoRow label="Created" value={formatDate(assessment.created_at)} /><InfoRow label="Completed" value={formatDate(assessment.completed_at)} /><InfoRow label="Run status" value={formatStatus(assessment.status)} /><InfoRow label="Outcome" value={formatStatus(status)} /><InfoRow label="Assessment scope" value={arena.assessment_scope || "Not reported"} /><InfoRow label="Files extracted" value={project.files_extracted ?? assessment.files_extracted ?? "—"} /><InfoRow label="Risk level" value={supervisor.risk_level || "Not rated"} /></div>{assessment.error && <div className="error-banner"><ShieldAlert size={17} /><span>{friendlyMessage(assessment.error)}</span></div>}</article>
             <article className="security-detail-panel"><CardHeading eyebrow="STAGE-BY-STAGE RECORD" title="Reported stage outcomes" /><div className="security-stage-list">{pipelineStages.map((stage) => { const value = stages[stage.id]; const stageStatus = value?.status || "NOT_RETURNED"; return <div className="security-stage-row" key={stage.id}><div className="security-stage-icon"><stage.icon size={16} /></div><div className="security-stage-copy"><strong>{stage.label}</strong><p>{friendlyMessage(value?.reason || value?.error || (value ? value.message || "A result was returned for this stage." : "No result was reported for this stage."))}</p></div><span className={`risk-value stage-status ${statusClass(stageStatus)}`}>{formatStatus(stageStatus)}</span></div>; })}</div></article>
             <article className="security-detail-panel"><CardHeading eyebrow="CONFIDENCE BOUNDARY" title="How to interpret this record" /><p className="summary">A predicted risk is not a confirmed vulnerability. A successful controlled test scenario is not the same as modifying the uploaded project and independently verifying the fix.</p><div className="security-detail-grid"><InfoRow label="Security guarantee" value={arena.security_guarantee === true ? "Reported yes" : arena.security_guarantee === false ? "No guarantee reported" : "Not reported"} /><InfoRow label="Source modified" value={repair.source_project_modified === true ? "Reported yes" : repair.source_project_modified === false ? "No" : "Unknown"} /><InfoRow label="Verification status" value={formatStatus(verification.status)} /><InfoRow label="Retest status" value={formatStatus(retest.status)} /></div></article>
+            <article className="arena-next-stage-card">
+              <div className="arena-next-stage-symbol"><Gauge size={22} /></div>
+              <div className="arena-next-stage-copy">
+                <span>YOUR NEXT ENGINEERING CHECKPOINT</span>
+                <h3>Security assessed. Now examine production readiness.</h3>
+                <p>Continue into scale, performance, deployment, reliability, recovery, and engineering quality reviews. Your security assessment record remains saved.</p>
+              </div>
+              <button type="button" className="arena-guide-primary" onClick={() => onOpenReadiness?.()}>Enter Production Readiness <ArrowRight size={16} /></button>
+            </article>
           </div>}
           <div className="security-report-bottomline"><span><ShieldCheck size={14} /> Evidence-led assessment</span><span>Unknown ≠ passed · Prediction ≠ confirmation</span></div>
         </div>
@@ -2034,6 +2099,124 @@ function ArenaSettingsModal({ onClose, onLogout, moduleVisibility, onToggleModul
   );
 }
 
+const WORKSPACE_GUIDES = {
+  security: {
+    eyebrow: "SECURITY COMMAND · WORKFLOW GUIDE",
+    title: "Understand the assessment before you run it.",
+    description: "Security Command examines an authorized project, develops risk hypotheses, subjects proposed tests to an independent quality check, and records what the available evidence supports.",
+    steps: [
+      ["01 · Bring in a project", "Upload a ZIP archive or connect GitHub and select a repository snapshot. Repository assessments are tied to the selected commit."],
+      ["02 · Understand the code", "The scanner and understanding stages inspect project structure, technologies, entry points, and potential attack surfaces."],
+      ["03 · Prioritize and plan", "Risk prediction and supervisory selection identify candidate areas for controlled security testing."],
+      ["04 · Challenge safely", "The planner and testing stages evaluate selected hypotheses within the assessment workflow. Safety checks can stop unsupported or unsafe paths."],
+      ["05 · Verify the evidence", "Independent review and verification assess whether the hypothesis is grounded and what the returned evidence actually demonstrates."],
+      ["06 · Review and improve", "Failure analysis, repair guidance, and retest outcomes help teams decide what to investigate or fix next."]
+    ],
+    note: "Important: model predictions are hypotheses, not confirmed vulnerabilities. A controlled or simulated result is not proof that a production system is secure. Only assess code you own or are authorized to test."
+  },
+  readiness: {
+    eyebrow: "PRODUCTION READINESS · WORKFLOW GUIDE",
+    title: "Review the engineering conditions around a release.",
+    description: "Production Readiness is a separate codebase review focused on operational preparedness, helping teams identify areas that need validation before deployment.",
+    steps: [
+      ["01 · Select the project", "Provide the project ZIP that you want reviewed."],
+      ["02 · Scale & performance", "Review likely bottlenecks, query patterns, concurrency, resource usage, and capacity-validation needs."],
+      ["03 · Deploy & operate", "Inspect runtime setup, dependencies, environment configuration, containers, migrations, and health checks."],
+      ["04 · Security & policies", "Review secrets handling, access boundaries, dependency hygiene, data protection, and auditability."],
+      ["05 · Reliability & recovery", "Look for timeouts, retries, graceful failure, observability, backups, and recovery gaps."],
+      ["06 · Quality & action plan", "Prioritize testing gaps, maintainability risks, technical debt, and actions the team can verify."]
+    ],
+    note: "This review provides engineering signals and recommended checks. It does not certify production safety, prove capacity under real traffic, or replace load testing, security testing, operational review, and human approval."
+  },
+  executive: {
+    eyebrow: "EXECUTIVE REPORT · WORKSPACE GUIDE",
+    title: "Turn completed assessments into a reviewable summary.",
+    description: "Executive Reports bring available Security Command and Production Readiness findings into a structured report for engineering leads, security stakeholders, and decision-makers.",
+    steps: [["01 · Choose a completed report", "Open a report generated from an available assessment."], ["02 · Review the evidence", "Check the reported scope, findings, stage outcomes, and limitations."], ["03 · Share responsibly", "Export and share only with people authorized to view the included project information."]],
+    note: "Reports summarize returned assessment data; they do not add verification that was not performed by the underlying workflow."
+  },
+  release: {
+    eyebrow: "RELEASE INTELLIGENCE · WORKSPACE GUIDE",
+    title: "Understand risk signals around software delivery.",
+    description: "Release Intelligence helps teams examine release-related risk and delivery signals alongside their engineering workflow.",
+    steps: [["01 · Select available release context", "Open the release information available to your workspace."], ["02 · Review risk signals", "Inspect reported release concerns and supporting context."], ["03 · Plan follow-up", "Use the results to decide which checks or engineering actions should happen before release."]],
+    note: "Treat the displayed signals as decision support and validate them against your team's release process."
+  },
+  engineering: {
+    eyebrow: "ENGINEERING INTELLIGENCE · WORKSPACE GUIDE",
+    title: "See how project structure and change context connect.",
+    description: "Engineering Intelligence provides project mapping, change-impact context, runtime-drift signals, and incident timelines without executing the project code.",
+    steps: [["01 · Open project context", "Choose an available project or assessment context."], ["02 · Explore the project map", "Understand major components and relationships represented by the available project data."], ["03 · Trace change impact", "Review areas potentially affected by a change."], ["04 · Inspect drift and incidents", "Use runtime-drift and incident timeline context to support investigation."]],
+    note: "Engineering Intelligence is an analysis and visibility layer. It does not run, deploy, or modify your application."
+  },
+  dependency: {
+    eyebrow: "DEPENDENCY INTELLIGENCE · WORKSPACE GUIDE",
+    title: "Understand the dependencies your project relies on.",
+    description: "Dependency Intelligence helps teams inspect dependency exposure and available reachability context to prioritize follow-up investigation.",
+    steps: [["01 · Select a project assessment", "Choose an available project context."], ["02 · Inspect dependencies", "Review dependency information returned for the selected project."], ["03 · Prioritize follow-up", "Use exposure and reachability signals to decide what needs validation or remediation."]],
+    note: "Dependency signals depend on the available project and package metadata. Validate version, reachability, and applicability before treating a finding as exploitable."
+  },
+  openvex: {
+    eyebrow: "OPENVEX MANAGEMENT · WORKSPACE GUIDE",
+    title: "Record vulnerability exploitability context clearly.",
+    description: "OpenVEX Management helps teams create and manage vulnerability exploitability statements with explicit product and status context.",
+    steps: [["01 · Open the VEX workspace", "Review existing statements or start a new record."], ["02 · Describe the product and vulnerability", "Provide the identifiers and product context required by the form."], ["03 · State the assessment status", "Record the supported exploitability status and justification."], ["04 · Review and export", "Check the statement carefully before sharing it with downstream consumers."]],
+    note: "A VEX statement is an assertion that should be backed by a defensible investigation. Do not mark a vulnerability not-affected without evidence."
+  },
+  trust: {
+    eyebrow: "TRUST CENTER · WORKSPACE GUIDE",
+    title: "Present security and trust information deliberately.",
+    description: "Trust Center helps an organization manage the security disclosures and supporting information it chooses to make available to external stakeholders.",
+    steps: [["01 · Review trust content", "Check the disclosures and evidence prepared for publication."], ["02 · Confirm accuracy", "Ensure all statements are current, approved, and appropriate for public release."], ["03 · Publish intentionally", "Only publish information that your organization is authorized to disclose."]],
+    note: "Published Trust Center information may be public. Review sensitive details and obtain the necessary approvals before publishing."
+  },
+  projects: {
+    eyebrow: "PROJECT HUB · WORKSPACE GUIDE",
+    title: "Keep your project assessment context discoverable.",
+    description: "Project Hub provides a place to revisit project sources and related workspace context made available to ARENA.",
+    steps: [["01 · Browse saved projects", "Find project records associated with your workspace."], ["02 · Open related intelligence", "Move from a project into supported engineering or dependency views."], ["03 · Continue the investigation", "Use the saved context to continue reviewing rather than starting from scratch."]],
+    note: "The available project views depend on the records and integrations already connected to your workspace."
+  },
+  copilot: {
+    eyebrow: "PROJECT COPILOT · WORKSPACE GUIDE",
+    title: "Ask focused questions about your project context.",
+    description: "Project Copilot provides read-only AI engineering assistance using the project context made available to it.",
+    steps: [["01 · Select project context", "Choose the project you want to ask about."], ["02 · Ask a focused question", "Ask about architecture, implementation, or the available project evidence."], ["03 · Validate the response", "Use source context and engineering judgment to confirm important conclusions."]],
+    note: "Copilot is read-only assistance. It does not execute commands or change your repository."
+  }
+};
+
+function WorkspaceGuide({ product }) {
+  const [expanded, setExpanded] = useState(true);
+  const guide = WORKSPACE_GUIDES[product];
+  if (!guide) return null;
+  return (
+    <section className={`arena-workspace-guide ${expanded ? "is-expanded" : ""}`} aria-label={`${guide.eyebrow} information`}>
+      <div className="arena-workspace-guide-head">
+        <div className="arena-workspace-guide-icon"><Info size={19} /></div>
+        <div className="arena-workspace-guide-intro">
+          <span>{guide.eyebrow}</span>
+          <h2>{guide.title}</h2>
+          <p>{guide.description}</p>
+        </div>
+        <button type="button" className="arena-workspace-guide-toggle" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
+          {expanded ? "Hide guide" : "How it works"} <ChevronDown size={16} />
+        </button>
+      </div>
+      {expanded && (
+        <div className="arena-workspace-guide-details">
+          <div className="arena-workspace-guide-steps">
+            {guide.steps.map(([title, description]) => (
+              <article key={title}><strong>{title}</strong><p>{description}</p></article>
+            ))}
+          </div>
+          <p className="arena-workspace-guide-note"><ShieldAlert size={15} /><span>{guide.note}</span></p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ArenaWorkspace() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isNavOpen, setIsNavOpen] = useState(false);
@@ -2057,6 +2240,18 @@ function ArenaWorkspace() {
   });
 
   const [executiveReportCount, setExecutiveReportCount] = useState(0);
+  const [transitionTarget, setTransitionTarget] = useState(null);
+
+  useEffect(() => {
+    if (!transitionTarget) return undefined;
+    const timer = window.setTimeout(() => {
+      setActiveProduct(transitionTarget);
+      setIsNavOpen(false);
+      writeStoredJson("arena.active.product.v1", transitionTarget);
+      setTransitionTarget(null);
+    }, 1650);
+    return () => window.clearTimeout(timer);
+  }, [transitionTarget]);
 
   useEffect(() => {
     let active = true;
@@ -2084,6 +2279,11 @@ function ArenaWorkspace() {
     writeStoredJson("arena.active.product.v1", product);
   };
 
+  const beginReadinessTransition = () => {
+    if (transitionTarget) return;
+    setTransitionTarget("readiness");
+  };
+
   return (
     <div className="arena-product-shell">
       <nav className="arena-product-nav" aria-label="ARENA products">
@@ -2108,10 +2308,10 @@ function ArenaWorkspace() {
 
         <div id="arena-product-navigation" className={`arena-product-nav-content ${isNavOpen ? "is-open" : ""}`}>
           <div className="arena-product-switcher">
-            <button type="button" className={`arena-product-link ${activeProduct === "security" ? "is-active" : ""}`} onClick={() => switchProduct("security")}>
+            <button type="button" className={`arena-product-link ${activeProduct === "security" ? "is-active" : ""}`} title="Assess project security, inspect evidence, and review remediation guidance." onClick={() => switchProduct("security")}>
               <ShieldCheck size={16} /><span>Security Command</span>
             </button>
-            <button type="button" className={`arena-product-link ${activeProduct === "readiness" ? "is-active" : ""}`} onClick={() => switchProduct("readiness")}>
+            <button type="button" className={`arena-product-link ${activeProduct === "readiness" ? "is-active" : ""}`} title="Review scale, performance, deployment, reliability, and engineering readiness." onClick={() => activeProduct === "security" ? beginReadinessTransition() : switchProduct("readiness")}>
               <Gauge size={16} /><span>Production Readiness</span>
             </button>
             {moduleVisibility.executive && <button type="button" className={`arena-product-link ${activeProduct === "executive" ? "is-active" : ""}`} onClick={() => switchProduct("executive")} disabled={executiveReportCount === 0}
@@ -2145,8 +2345,9 @@ function ArenaWorkspace() {
         </div>
       </nav>
 
+      <WorkspaceGuide key={activeProduct} product={activeProduct} />
       <div style={{ display: activeProduct === "security" ? "block" : "none" }} aria-hidden={activeProduct !== "security"}>
-        <SecurityCommandCenter />
+        <SecurityCommandCenter onOpenReadiness={beginReadinessTransition} />
       </div>
       <div style={{ display: activeProduct === "readiness" ? "block" : "none" }} aria-hidden={activeProduct !== "readiness"}>
         <ProductionReadinessCenter />
@@ -2161,6 +2362,18 @@ function ArenaWorkspace() {
       {activeProduct === "copilot" && <ProjectCopilot initialProject={readStoredJson("arena.copilot.project", null)} />}
       {moduleVisibility.copilot && <ArenaAIFloat onOpen={() => switchProduct("copilot")} />}
 
+      {transitionTarget === "readiness" && (
+        <div className="arena-universe-transition" role="status" aria-live="polite">
+          <div className="arena-transition-starfield" />
+          <div className="arena-transition-gate"><span /><span /><span /><i /></div>
+          <div className="arena-transition-copy">
+            <span>ARENA · WORKSPACE TRANSITION</span>
+            <h2>From security evidence<br /><em>to operational readiness.</em></h2>
+            <p>Opening Production Readiness</p>
+          </div>
+          <div className="arena-transition-progress"><span /></div>
+        </div>
+      )}
       {settingsOpen && (
         <ArenaSettingsModal
           onClose={() => setSettingsOpen(false)}
