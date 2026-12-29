@@ -14,3 +14,7 @@ scikit-learn>=1.4
 
 # GitHub OAuth and encrypted token/session storage
 cryptography>=42.0.0
+
+# MongoDB Atlas persistence
+
+pymongo>=4.9,<5.0
