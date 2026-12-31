@@ -9,11 +9,11 @@ import hashlib
 import json
 import os
 import re
-import sqlite3
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -21,13 +21,13 @@ from pydantic import BaseModel, Field, ConfigDict
 
 from auth_routes import current_user
 from assessment_store import get_assessment_for_workspace, list_assessments_for_workspace
+from mongodb_store import get_database
 
 router = APIRouter(prefix="/arena", tags=["Engineering Intelligence"])
 
 BACKEND_DIR = Path(__file__).resolve().parent
 WORKSPACE_DIR = BACKEND_DIR / "workspace"
 PROJECTS_DIR = (WORKSPACE_DIR / "uploaded_projects").resolve()
-DB_PATH = WORKSPACE_DIR / "engineering_intelligence.sqlite3"
 
 IGNORED_DIRS = {
     ".git", ".hg", ".svn", "node_modules", "vendor", "dist", "build",
@@ -49,43 +49,35 @@ MAX_TOTAL_READ_BYTES = 24 * 1024 * 1024
 MAX_DIFF_BYTES = 500_000
 MAX_EVENTS = 5000
 DECLARED_ONLY_SENTINEL = "__ARENA_DECLARED_ONLY__"
+_INDEX_LOCK = Lock()
+_INDEXES_READY = False
 
 
-def _db() -> sqlite3.Connection:
-    WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=20)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA foreign_keys=ON")
-    con.execute("""
-        CREATE TABLE IF NOT EXISTS engineering_runs (
-            run_id TEXT PRIMARY KEY,
-            workspace_id TEXT NOT NULL,
-            assessment_id TEXT NOT NULL,
-            run_type TEXT NOT NULL,
-            title TEXT NOT NULL,
-            report_json TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )
-    """)
-    con.execute("""
-        CREATE INDEX IF NOT EXISTS idx_engineering_runs_workspace
-        ON engineering_runs(workspace_id, run_type, created_at DESC)
-    """)
-    con.execute("""
-        CREATE TABLE IF NOT EXISTS project_index_cache (
-            workspace_id TEXT NOT NULL,
-            assessment_id TEXT NOT NULL,
-            project_id TEXT NOT NULL,
-            fingerprint TEXT NOT NULL,
-            index_json TEXT NOT NULL,
-            indexed_at TEXT NOT NULL,
-            PRIMARY KEY(workspace_id, assessment_id)
-        )
-    """)
-    con.commit()
-    return con
-
+def _collections():
+    """Return workspace-scoped report and project-index collections."""
+    global _INDEXES_READY
+    db = get_database()
+    runs = db["engineering_intelligence_runs"]
+    cache = db["engineering_project_index_cache"]
+    if not _INDEXES_READY:
+        with _INDEX_LOCK:
+            if not _INDEXES_READY:
+                runs.create_index(
+                    [("workspace_id", 1), ("run_type", 1), ("created_at", -1)],
+                    name="idx_engineering_runs_workspace",
+                )
+                runs.create_index("run_id", unique=True, name="uq_engineering_run_id")
+                cache.create_index(
+                    [("workspace_id", 1), ("assessment_id", 1)],
+                    unique=True,
+                    name="uq_engineering_project_cache",
+                )
+                cache.create_index(
+                    [("workspace_id", 1), ("indexed_at", -1)],
+                    name="idx_engineering_cache_workspace",
+                )
+                _INDEXES_READY = True
+    return runs, cache
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -270,62 +262,44 @@ def _get_project_index(root: Path, detail: dict, workspace_id: str) -> dict:
     assessment_id = str((detail.get("assessment") or {}).get("assessment_id") or "")
     project_id = str((detail.get("project") or {}).get("project_id") or "")
     fingerprint = _source_fingerprint(root)
+    _runs, cache = _collections()
 
-    con = _db()
-    try:
-        row = con.execute(
-            """
-            SELECT fingerprint,index_json
-            FROM project_index_cache
-            WHERE workspace_id=? AND assessment_id=?
-            """,
-            (workspace_id, assessment_id),
-        ).fetchone()
+    row = cache.find_one(
+        {"workspace_id": workspace_id, "assessment_id": assessment_id},
+        {"_id": 0, "fingerprint": 1, "index_json": 1},
+    )
+    if row and row.get("fingerprint") == fingerprint:
+        try:
+            return json.loads(row["index_json"])
+        except (TypeError, ValueError):
+            pass
 
-        if row and row["fingerprint"] == fingerprint:
-            try:
-                return json.loads(row["index_json"])
-            except (TypeError, ValueError):
-                pass
+    index = _build_project_index(root, detail)
+    cache.replace_one(
+        {"workspace_id": workspace_id, "assessment_id": assessment_id},
+        {
+            "workspace_id": workspace_id,
+            "assessment_id": assessment_id,
+            "project_id": project_id,
+            "fingerprint": fingerprint,
+            "index_json": json.dumps(index, ensure_ascii=False, separators=(",", ":")),
+            "indexed_at": _now(),
+        },
+        upsert=True,
+    )
 
-        index = _build_project_index(root, detail)
-
-        con.execute(
-            """
-            INSERT INTO project_index_cache
-                (workspace_id,assessment_id,project_id,fingerprint,index_json,indexed_at)
-            VALUES(?,?,?,?,?,?)
-            ON CONFLICT(workspace_id,assessment_id) DO UPDATE SET
-                project_id=excluded.project_id,
-                fingerprint=excluded.fingerprint,
-                index_json=excluded.index_json,
-                indexed_at=excluded.indexed_at
-            """,
-            (
-                workspace_id,
-                assessment_id,
-                project_id,
-                fingerprint,
-                json.dumps(index, ensure_ascii=False, separators=(",", ":")),
-                _now(),
-            ),
-        )
-
-        con.execute(
-            """
-            DELETE FROM project_index_cache
-            WHERE workspace_id=? AND assessment_id NOT IN (
-                SELECT assessment_id FROM project_index_cache
-                WHERE workspace_id=? ORDER BY indexed_at DESC LIMIT 50
-            )
-            """,
-            (workspace_id, workspace_id),
-        )
-        con.commit()
-        return index
-    finally:
-        con.close()
-
+    stale = list(
+        cache.find(
+            {"workspace_id": workspace_id},
+            {"_id": 0, "assessment_id": 1},
+        ).sort("indexed_at", -1).skip(50)
+    )
+    if stale:
+        cache.delete_many({
+            "workspace_id": workspace_id,
+            "assessment_id": {"$in": [item["assessment_id"] for item in stale]},
+        })
+    return index
 
 def _build_project_index(root: Path, detail: dict) -> dict:
     files = []
@@ -463,61 +437,44 @@ def _save_run(
     report: dict,
 ) -> str:
     run_id = str(uuid.uuid4())
-    con = _db()
-    try:
-        con.execute(
-            """
-            INSERT INTO engineering_runs
-                (run_id,workspace_id,assessment_id,run_type,title,report_json,created_at)
-            VALUES(?,?,?,?,?,?,?)
-            """,
-            (
-                run_id,
-                workspace_id,
-                assessment_id,
-                run_type,
-                title[:160],
-                json.dumps(report, ensure_ascii=False, separators=(",", ":")),
-                _now(),
-            ),
-        )
-        con.execute(
-            """
-            DELETE FROM engineering_runs
-            WHERE workspace_id=? AND run_type=? AND run_id NOT IN (
-                SELECT run_id FROM engineering_runs
-                WHERE workspace_id=? AND run_type=?
-                ORDER BY created_at DESC LIMIT 50
-            )
-            """,
-            (workspace_id, run_type, workspace_id, run_type),
-        )
-        con.commit()
-    finally:
-        con.close()
+    runs, _cache = _collections()
+    runs.insert_one({
+        "run_id": run_id,
+        "workspace_id": workspace_id,
+        "assessment_id": assessment_id,
+        "run_type": run_type,
+        "title": title[:160],
+        "report_json": json.dumps(report, ensure_ascii=False, separators=(",", ":")),
+        "created_at": _now(),
+    })
 
+    stale = list(
+        runs.find(
+            {"workspace_id": workspace_id, "run_type": run_type},
+            {"_id": 0, "run_id": 1},
+        ).sort("created_at", -1).skip(50)
+    )
+    if stale:
+        runs.delete_many({
+            "workspace_id": workspace_id,
+            "run_type": run_type,
+            "run_id": {"$in": [item["run_id"] for item in stale]},
+        })
     return run_id
 
 
 def _list_runs(workspace_id: str, run_type: str, limit: int = 50) -> list[dict]:
-    con = _db()
-    try:
-        rows = con.execute(
-            """
-            SELECT run_id, assessment_id, title, created_at, report_json
-            FROM engineering_runs
-            WHERE workspace_id=? AND run_type=?
-            ORDER BY created_at DESC LIMIT ?
-            """,
-            (workspace_id, run_type, max(1, min(int(limit), 100))),
-        ).fetchall()
-    finally:
-        con.close()
+    runs, _cache = _collections()
+    rows = runs.find(
+        {"workspace_id": workspace_id, "run_type": run_type},
+        {"_id": 0, "run_id": 1, "assessment_id": 1, "title": 1,
+         "created_at": 1, "report_json": 1},
+    ).sort("created_at", -1).limit(max(1, min(int(limit), 100)))
 
     result = []
     for row in rows:
         try:
-            report = json.loads(row["report_json"])
+            report = json.loads(row.get("report_json") or "{}")
         except (TypeError, ValueError):
             report = {}
 
@@ -1481,18 +1438,12 @@ def analyze_github_pull_request(
 
 @router.get("/engineering-intelligence/runs/{run_id}")
 def get_intelligence_run(run_id: str, user: dict = Depends(current_user)):
-    con = _db()
-    try:
-        row = con.execute(
-            """
-            SELECT run_id,assessment_id,run_type,title,report_json,created_at
-            FROM engineering_runs
-            WHERE run_id=? AND workspace_id=?
-            """,
-            (run_id, _workspace(user)),
-        ).fetchone()
-    finally:
-        con.close()
+    runs, _cache = _collections()
+    row = runs.find_one(
+        {"run_id": run_id, "workspace_id": _workspace(user)},
+        {"_id": 0, "run_id": 1, "assessment_id": 1, "run_type": 1,
+         "title": 1, "report_json": 1, "created_at": 1},
+    )
 
     if not row:
         raise HTTPException(

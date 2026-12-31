@@ -1,32 +1,34 @@
-"""Workspace-scoped storage accounting and Free-plan quota enforcement."""
+"""MongoDB-backed workspace storage accounting and Free-plan quota enforcement."""
 from __future__ import annotations
 
 import os
-import sqlite3
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
-BACKEND_DIR = Path(__file__).resolve().parent
-DB_PATH = BACKEND_DIR / "workspace" / "arena_usage.sqlite3"
+from pymongo import ASCENDING
+from mongodb_store import get_database, get_mongo_client
+
 FREE_LIMIT_BYTES = 300 * 1024 * 1024
+_INDEX_LOCK = Lock()
+_INDEXES_READY = False
 
 
-def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=20)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("""CREATE TABLE IF NOT EXISTS workspace_storage_assets (
-        asset_id TEXT PRIMARY KEY,
-        workspace_id TEXT NOT NULL,
-        asset_type TEXT NOT NULL,
-        path TEXT,
-        stored_bytes INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )""")
-    con.execute("CREATE INDEX IF NOT EXISTS idx_usage_workspace ON workspace_storage_assets(workspace_id)")
-    return con
+def _collections():
+    global _INDEXES_READY
+    db = get_database()
+    assets = db["workspace_storage_assets"]
+    states = db["workspace_storage_state"]
+    if not _INDEXES_READY:
+        with _INDEX_LOCK:
+            if not _INDEXES_READY:
+                assets.create_index("asset_id", unique=True, name="uq_storage_asset_id")
+                assets.create_index(
+                    [("workspace_id", ASCENDING), ("asset_type", ASCENDING)],
+                    name="idx_storage_workspace_type",
+                )
+                _INDEXES_READY = True
+    return assets, states
 
 
 def directory_size(path: str | Path) -> int:
@@ -46,28 +48,15 @@ def directory_size(path: str | Path) -> int:
     return total
 
 
-def _current_usage(con: sqlite3.Connection, workspace_id: str) -> tuple[int, dict[str, int]]:
-    rows = con.execute(
-        "SELECT asset_id, asset_type, path, stored_bytes FROM workspace_storage_assets WHERE workspace_id=?",
-        (workspace_id,),
-    ).fetchall()
-    total = 0
-    breakdown: dict[str, int] = {}
-    for row in rows:
-        amount = directory_size(row["path"]) if row["path"] else int(row["stored_bytes"] or 0)
-        total += amount
-        breakdown[row["asset_type"]] = breakdown.get(row["asset_type"], 0) + amount
-    return total, breakdown
+def _asset_size(asset: dict) -> int:
+    return (
+        directory_size(asset.get("path"))
+        if asset.get("path")
+        else max(0, int(asset.get("stored_bytes") or 0))
+    )
 
 
-def get_workspace_usage(workspace_id: str) -> dict[str, Any]:
-    if not workspace_id:
-        raise ValueError("Workspace is required.")
-    con = _connect()
-    try:
-        used, breakdown = _current_usage(con, workspace_id)
-    finally:
-        con.close()
+def _usage_payload(used: int, breakdown: dict[str, int]) -> dict[str, Any]:
     return {
         "plan": "FREE",
         "limit_bytes": FREE_LIMIT_BYTES,
@@ -78,72 +67,165 @@ def get_workspace_usage(workspace_id: str) -> dict[str, Any]:
     }
 
 
-def register_directory(workspace_id: str, asset_id: str, asset_type: str, path: str | Path) -> dict[str, Any]:
-    """Atomically account a persisted directory; reject and roll back over-quota assets."""
-    size = directory_size(path)
-    con = _connect()
-    try:
-        con.execute("BEGIN IMMEDIATE")
-        current, _ = _current_usage(con, workspace_id)
-        existing = con.execute(
-            "SELECT path FROM workspace_storage_assets WHERE workspace_id=? AND asset_id=?",
-            (workspace_id, asset_id),
-        ).fetchone()
-        old_size = directory_size(existing["path"]) if existing and existing["path"] else 0
-        if current - old_size + size > FREE_LIMIT_BYTES:
-            con.rollback()
-            return {"accepted": False, "used_bytes": current, "incoming_bytes": size,
-                    "limit_bytes": FREE_LIMIT_BYTES,
-                    "remaining_bytes": max(0, FREE_LIMIT_BYTES - current)}
-        con.execute("""INSERT INTO workspace_storage_assets(asset_id,workspace_id,asset_type,path,stored_bytes)
-            VALUES(?,?,?,?,?) ON CONFLICT(asset_id) DO UPDATE SET
-            workspace_id=excluded.workspace_id, asset_type=excluded.asset_type,
-            path=excluded.path, stored_bytes=excluded.stored_bytes, updated_at=CURRENT_TIMESTAMP""",
-            (asset_id, workspace_id, asset_type, str(Path(path).resolve()), size))
-        con.commit()
-        return {"accepted": True, **get_workspace_usage(workspace_id)}
-    except Exception:
-        con.rollback()
-        raise
-    finally:
-        con.close()
+def get_workspace_usage(workspace_id: str) -> dict[str, Any]:
+    if not workspace_id:
+        raise ValueError("Workspace is required.")
+    assets, _ = _collections()
+    used = 0
+    breakdown: dict[str, int] = {}
+    for asset in assets.find({"workspace_id": str(workspace_id)}, {"_id": 0}):
+        amount = _asset_size(asset)
+        used += amount
+        kind = str(asset.get("asset_type") or "other")
+        breakdown[kind] = breakdown.get(kind, 0) + amount
+    return _usage_payload(used, breakdown)
 
 
-def register_bytes(workspace_id: str, asset_id: str, asset_type: str, amount: int) -> dict[str, Any]:
+def _register_asset(
+    workspace_id: str,
+    asset_id: str,
+    asset_type: str,
+    *,
+    path: str | None,
+    amount: int,
+) -> dict[str, Any]:
+    if not workspace_id or not asset_id or not asset_type:
+        raise ValueError("Workspace, asset ID and asset type are required.")
+
+    assets, states = _collections()
+    workspace_id = str(workspace_id)
+    asset_id = str(asset_id)
+    asset_type = str(asset_type)
     amount = max(0, int(amount))
-    con = _connect()
-    try:
-        con.execute("BEGIN IMMEDIATE")
-        current, _ = _current_usage(con, workspace_id)
-        old = con.execute(
-            "SELECT stored_bytes FROM workspace_storage_assets WHERE workspace_id=? AND asset_id=?",
-            (workspace_id, asset_id),
-        ).fetchone()
-        old_size = int(old["stored_bytes"]) if old else 0
-        if current - old_size + amount > FREE_LIMIT_BYTES:
-            con.rollback()
-            return {"accepted": False, "used_bytes": current, "incoming_bytes": amount,
-                    "limit_bytes": FREE_LIMIT_BYTES,
-                    "remaining_bytes": max(0, FREE_LIMIT_BYTES-current)}
-        con.execute("""INSERT INTO workspace_storage_assets(asset_id,workspace_id,asset_type,path,stored_bytes)
-            VALUES(?,?,?,NULL,?) ON CONFLICT(asset_id) DO UPDATE SET
-            workspace_id=excluded.workspace_id, asset_type=excluded.asset_type,
-            path=NULL, stored_bytes=excluded.stored_bytes, updated_at=CURRENT_TIMESTAMP""",
-            (asset_id, workspace_id, asset_type, amount))
-        con.commit()
-        return {"accepted": True, **get_workspace_usage(workspace_id)}
-    except Exception:
-        con.rollback()
-        raise
-    finally:
-        con.close()
+    client = get_mongo_client()
+
+    # Create the serialization document before opening the transaction. Every
+    # quota mutation writes this same workspace document, so concurrent app
+    # instances conflict and MongoDB retries one transaction instead of
+    # allowing two uploads to spend the same remaining quota.
+    states.update_one(
+        {"_id": workspace_id},
+        {"$setOnInsert": {"revision": 0}},
+        upsert=True,
+    )
+
+    def apply(session):
+        states.update_one(
+            {"_id": workspace_id},
+            {"$inc": {"revision": 1}},
+            session=session,
+        )
+
+        rows = list(assets.find({"workspace_id": workspace_id}, {"_id": 0}, session=session))
+        used = 0
+        breakdown: dict[str, int] = {}
+        for row in rows:
+            actual = _asset_size(row)
+            used += actual
+            kind = str(row.get("asset_type") or "other")
+            breakdown[kind] = breakdown.get(kind, 0) + actual
+            if row.get("path") and int(row.get("stored_bytes") or 0) != actual:
+                assets.update_one(
+                    {"asset_id": row["asset_id"]},
+                    {"$set": {"stored_bytes": actual}},
+                    session=session,
+                )
+
+        existing = assets.find_one({"asset_id": asset_id}, {"_id": 0}, session=session)
+        old_size = (
+            _asset_size(existing)
+            if existing and existing.get("workspace_id") == workspace_id
+            else 0
+        )
+        old_type = str(existing.get("asset_type") or "other") if old_size and existing else None
+        if used - old_size + amount > FREE_LIMIT_BYTES:
+            return {
+                "accepted": False,
+                "used_bytes": used,
+                "incoming_bytes": amount,
+                "limit_bytes": FREE_LIMIT_BYTES,
+                "remaining_bytes": max(0, FREE_LIMIT_BYTES - used),
+            }
+
+        assets.replace_one(
+            {"asset_id": asset_id},
+            {
+                "asset_id": asset_id,
+                "workspace_id": workspace_id,
+                "asset_type": asset_type,
+                "path": path,
+                "stored_bytes": amount,
+            },
+            upsert=True,
+            session=session,
+        )
+        if old_type:
+            breakdown[old_type] = max(0, breakdown.get(old_type, 0) - old_size)
+            if not breakdown[old_type]:
+                breakdown.pop(old_type, None)
+        breakdown[asset_type] = breakdown.get(asset_type, 0) + amount
+        return {"accepted": True, **_usage_payload(used - old_size + amount, breakdown)}
+
+    with client.start_session() as session:
+        return session.with_transaction(apply)
+
+
+def register_directory(
+    workspace_id: str,
+    asset_id: str,
+    asset_type: str,
+    path: str | Path,
+) -> dict[str, Any]:
+    """Atomically account a persisted directory; reject over-quota assets."""
+    resolved = str(Path(path).resolve())
+    return _register_asset(
+        workspace_id,
+        asset_id,
+        asset_type,
+        path=resolved,
+        amount=directory_size(resolved),
+    )
+
+
+def register_bytes(
+    workspace_id: str,
+    asset_id: str,
+    asset_type: str,
+    amount: int,
+) -> dict[str, Any]:
+    """Atomically account a bytes-only asset such as a saved analysis report."""
+    return _register_asset(
+        workspace_id,
+        asset_id,
+        asset_type,
+        path=None,
+        amount=max(0, int(amount)),
+    )
 
 
 def remove_asset(workspace_id: str, asset_id: str) -> None:
-    con = _connect()
-    try:
-        con.execute("DELETE FROM workspace_storage_assets WHERE workspace_id=? AND asset_id=?",
-                    (workspace_id, asset_id))
-        con.commit()
-    finally:
-        con.close()
+    if not workspace_id or not asset_id:
+        return
+    assets, states = _collections()
+    workspace_id = str(workspace_id)
+    client = get_mongo_client()
+
+    states.update_one(
+        {"_id": workspace_id},
+        {"$setOnInsert": {"revision": 0}},
+        upsert=True,
+    )
+
+    def remove(session):
+        states.update_one(
+            {"_id": workspace_id},
+            {"$inc": {"revision": 1}},
+            session=session,
+        )
+        assets.delete_one(
+            {"workspace_id": workspace_id, "asset_id": str(asset_id)},
+            session=session,
+        )
+
+    with client.start_session() as session:
+        session.with_transaction(remove)
